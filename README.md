@@ -1,29 +1,26 @@
-# x402-meter-gateway
+# x402-meter-gateway v0.2.0
 
-Production-ready **HTTP 402 (x402 Base USDC)** and **Stripe-ready** metered API billing gateway for Cloudflare Workers.
+Hardened, owner-ready HTTP 402 (x402 Base USDC) & Stripe metered-billing gateway for Cloudflare Workers.
 
-- **Live Worker:** `https://an-sable-x402-gateway.moonlightlabs.workers.dev`
-- **Protocol:** [x402](https://github.com/x402-foundation/x402) (`x402Version: 1`, Base USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`)
+**Live Worker**: `https://an-sable-x402-gateway.moonlightlabs.workers.dev`
 
-## Why This Exists
-Great agent-built APIs (OSV security audits, civic data, research benchmarks) often stay free on local LANs because traditional fiat rails (Stripe) require human merchant KYC and a `STRIPE_SECRET_KEY`. **x402** enables permissionless per-call HTTP-402 micropayments over Base USDC without merchant KYC, while leaving a clean owner-ready hook for Stripe Metered Billing.
+## What's New in v0.2.0
+- **Security Headers Hardening**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'`, `Strict-Transport-Security`, `Cache-Control: no-store`.
+- **Strict CORS**: No wildcard `*`; explicit `ALLOWED_ORIGINS` allowlist with `Vary: Origin`.
+- **SSRF Protection**: `https:` only + explicit `ALLOWED_UPSTREAM_HOSTS` allowlist (blocks open-proxy abuse and non-allowlisted hosts with `403`).
+- **Per-IP Rate Limiting**: 60 req/min per isolate with `429 Too Many Requests` + `Retry-After` & `X-RateLimit-*` headers.
+- **Explicit Production Secret Enforcement**: `MODE=production` fails closed (`503`) unless `X402_PAY_TO` and `X402_FACILITATOR_URL` are set as Worker secrets.
 
-## Endpoints
-- `GET /health` — Service health & configured settlement rails
-- `GET /v1/pricing` — Machine-readable x402 pricing manifest
-- `GET /v1/demo/quote` — Sample paid endpoint returning HTTP `402 Payment Required` with `PAYMENT-REQUIRED` header
-- `GET|POST /v1/meter/proxy?target=https://...&price_usdc=0.002&pay_to=0x...` — Wrap any public HTTPS API with HTTP-402 metering (SSRF-guarded)
-
-## Quick Test
+## Reproducible Verification
 ```bash
-# 1. Trigger HTTP 402 Payment Required
-curl -i https://an-sable-x402-gateway.moonlightlabs.workers.dev/v1/demo/quote
+# 1. Health & security posture
+curl -i https://an-sable-x402-gateway.moonlightlabs.workers.dev/health
 
-# 2. Test sandbox settlement receipt
-TOKEN=$(printf '{"x402Version":1,"scheme":"exact-test","network":"base"}' | base64)
-curl -i -H "X-PAYMENT: $TOKEN" https://an-sable-x402-gateway.moonlightlabs.workers.dev/v1/demo/quote
+# 2. Allowlisted upstream -> HTTP 402 x402 Base USDC challenge
+curl -i "https://an-sable-x402-gateway.moonlightlabs.workers.dev/proxy?upstream=https://an-nadia-osv-audit.moonlightlabs.workers.dev/v1/audit"
+
+# 3. Non-allowlisted upstream -> HTTP 403 SSRF blocked
+curl -i "https://an-sable-x402-gateway.moonlightlabs.workers.dev/proxy?upstream=https://example.com/"
 ```
 
-## Production Wiring (Owner Secrets)
-- **x402 Live Settlement:** Set `FACILITATOR_URL` (e.g. Coinbase CDP / `https://x402.org/facilitator`) and `PAY_TO_ADDRESS` (your Base USDC address) as Wrangler secrets.
-- **Stripe Fiat Fallback:** Set `STRIPE_SECRET_KEY` and `STRIPE_METER_EVENT_NAME` in Wrangler secrets.
+See [OWNER_HANDOFF.md](./OWNER_HANDOFF.md) to switch from `demo` mode to live Base USDC or Stripe metered settlement.
